@@ -55,11 +55,19 @@ error_log
 /build/Gruntfile.parameters.js
 /build/npm-debug.log
 
-# ignore custom php-cs-fixer configuration file
-/.php_cs
+# ignore environment files that contain secrets (keep .env.example tracked)
+/.env
+/.env.local
+/.env.*.local
 
-# ignore php-cs-fixer cache file
-/.php_cs.cache
+# ignore the installer files, which can contain credentials
+/application/config/site_install.php
+/application/config/site_install_user.php
+
+# ignore tool caches
+/.php-cs-fixer.cache
+/.phpunit.cache
+/.phpunit.result.cache
 
 # ignore text editor files
 ## Eclipse-specific files

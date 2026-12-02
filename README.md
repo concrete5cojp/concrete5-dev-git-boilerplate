@@ -1,63 +1,165 @@
-# concrete5 Git Boiler Plate for client work
+# concrete5 Git Boilerplate for client work
 
-By @katzueno
+A Git repository template for Concrete CMS 9.5 site development. Concrete CMS core is installed through Composer, and a Docker Compose environment (PHP 8.3, nginx, MySQL 8.4) runs the site locally.
 
-This is basic git template for concrete5 site development by concrete5 Japan, Inc.
+## Requirements
 
-## Concept
+- Git
+- Docker with Compose v2 (`docker compose`)
 
-I'm in charge of setting up a new server and git repo for multiple projects.
+The commands below run PHP, Composer and MySQL inside containers, so PHP does not need to be installed on the host.
 
-It's troublesome to make initial git repo by hand. So I made this git repo.
+## What this repository contains
 
-Whenever there is a new concrete5 site project for a client, we can just simply copy and paste these files.
+| Path | Purpose |
+| --- | --- |
+| `composer.json`, `composer.lock` | Concrete CMS core, its dependency patches and development tools. Commit both files. |
+| `concrete/` | Concrete CMS core, installed by Composer. Not committed. |
+| `vendor/` | Composer dependencies. Not committed. |
+| `application/bootstrap/autoload.php` | Loads `vendor/autoload.php` and the `.env` file. |
+| `application/config/live.database.php` | Database connection, read from environment variables. Used when `CONCRETE5_ENV=live`. |
+| `application/config/concrete.php` | Concrete CMS overrides. |
+| `.env.example` | Template for the `.env` file. |
+| `compose.yaml`, `docker/` | Docker Compose services, PHP image and nginx configuration. |
+| `.php-cs-fixer.dist.php`, `phpunit.xml.dist`, `tests/` | Coding style and test configuration. |
+| `.github/` | Continuous integration workflow and Dependabot configuration. |
 
-## Design
+Concrete CMS core is not stored in Git. Composer creates `concrete/` from `concrete5/core`.
 
-This repo ignores
+## Quick start
 
-- OS and file system files
-- concrete5 core file
-- concrete5 language files
-- concrete5 File Manager files & cache
-- concrete5 config
-    - generated_overrides
-    - main database.php
-    - Doctrine
-    - valet related config (Laravel's Mac OS local LNMP environment)
-- Composer's vendor folde
-- Sitemap.xml
-- PHP Composer files
-- Node files
-- Major IDE System files
-    - PHP Storm
-    - Visual Studio Code
+1. Clone the repository and create your environment file:
 
-I welcome any PR and suggestion.
-If you don't like ".gitkeep" files. You are welcome to remove them.
+   ```sh
+   git clone git@github.com:concrete5cojp/concrete5-dev-git-boilerplate.git my-site
+   cd my-site
+   cp .env.example .env
+   ```
 
-This repo has
+2. Edit `.env` and replace every `change-me` value with a unique password. `ADMIN_PASSWORD` is the password for the Concrete CMS `admin` account created in step 5.
 
-- application/config/concrete.php
-    - Hide concrete5 version
-    - Email from addresses & name
+3. Install the Composer dependencies:
 
-**You must change** config setting accordingly.
+   ```sh
+   docker compose run --rm php composer install --no-interaction --no-progress
+   ```
 
-### [ATTENTION] Composer Vendor file
+4. Start the containers and wait until they are healthy:
 
-I've added to ignore "vender" folders to git repo.
+   ```sh
+   docker compose up -d --wait
+   ```
 
-If you install the package with vendor folder, you must manage to run `composer install` or modify to include the vendor directories.
+5. Install Concrete CMS into the empty database. This reads `ADMIN_PASSWORD` from `.env`:
 
-If you don't do anything with current gitignore, **you will get error** when you deploy the package with composer.json.
+   ```sh
+   set -a; . ./.env; set +a
+   docker compose exec -T -u www-data -e CONCRETE5_INSTALLED=false php \
+     php concrete/bin/concrete c5:install \
+       --db-server=db \
+       --db-database="$DB_DATABASE" \
+       --db-username="$DB_USERNAME" \
+       --db-password="$DB_PASSWORD" \
+       --site="My Site" \
+       --canonical-url="http://localhost:${HTTP_PORT}/" \
+       --starting-point=atomik_blank \
+       --admin-email=admin@example.com \
+       --admin-password="$ADMIN_PASSWORD" \
+       --language=en_US \
+       --site-locale=en_US \
+       --no-interaction
+   ```
 
-## LICENSE
+6. Open `http://localhost:8080/` (or the port set by `HTTP_PORT`) and sign in at `/index.php/login` with `admin` and the password you set.
 
-MIT License.
+The `--canonical-url` value must end with a slash, or the installer's precondition check fails.
+
+To stop the containers and keep the database: `docker compose down`. To stop them and delete the database: `docker compose down -v`.
+
+## Configuration
+
+Settings are read from `.env`. Variables already set in the shell take precedence over values in the file.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `DB_DATABASE` | `concrete` | Database name. Also used as the database created by the MySQL container. |
+| `DB_USERNAME` | `concrete` | Database user. Also created by the MySQL container. |
+| `DB_PASSWORD` | none | Database password. Required. |
+| `MYSQL_ROOT_PASSWORD` | none | Root password for the MySQL container. Required. |
+| `ADMIN_PASSWORD` | none | Password for the `admin` account created by `c5:install`. |
+| `HTTP_PORT` | `8080` | Host port for the website. |
+
+`CONCRETE5_ENV=live` is set in `compose.yaml`, and the PHP container gets `DB_SERVER=db`.
+
+Docker Compose stops with an error if `DB_PASSWORD` or `MYSQL_ROOT_PASSWORD` is not set.
+
+The installer writes `application/config/database.php`, which contains the database password. That file, `.env`, and the installer files `application/config/site_install*.php` are listed in `.gitignore` and must not be committed.
+
+## Development
+
+Run Composer commands in the PHP container:
+
+```sh
+docker compose run --rm php composer test          # PHPUnit
+docker compose run --rm php composer cs:check      # coding style (dry run)
+docker compose run --rm php composer cs:fix        # apply coding style fixes
+docker compose run --rm php composer audit --locked  # security advisories
+```
+
+Put site code in `application/`, `packages/` and `application/themes/`, as in a standard Concrete CMS installation. Put tests in `tests/`.
+
+## Upgrading Concrete CMS
+
+Change the version constraint for `concrete5/core` in `composer.json`, then run:
+
+```sh
+docker compose run --rm php composer update concrete5/core --with-all-dependencies
+```
+
+Review the [Concrete CMS release notes](https://documentation.concretecms.org/developers/introduction/version-history) before upgrading. Commit the updated `composer.lock` with the change.
+
+## Security and dependency updates
+
+- `composer audit --locked` runs in CI on every pull request and weekly.
+- Dependabot opens pull requests weekly for Composer, GitHub Actions, and Docker images. It does not merge them automatically.
+- `composer.json` ignores advisory `PKSA-w9tt-7782-78jx` (league/flysystem 1.x, CVE-2026-102601). Concrete CMS 9.5.7 depends on league/flysystem 1.x. `concretecms/dependency-patches` patches the affected code when Composer installs the dependencies. Remove the ignore entry once league/flysystem is upgraded beyond the affected versions.
+
+## Continuous integration
+
+The workflow in `.github/workflows/ci.yml` runs two jobs:
+
+- **Composer**, on PHP 8.2: `composer validate --strict`, `composer install`, `composer audit --locked`, `composer check-platform-reqs`, `composer cs:check` and `composer test`.
+- **Docker**: validates `compose.yaml`, builds the stack, installs Concrete CMS and checks the front page, the login page and that internal paths return 404.
+
+## Troubleshooting
+
+- **Port already in use:** set `HTTP_PORT` in `.env` to a free port, then run `docker compose up -d --wait` again.
+- **Permission errors on Linux:** the PHP container runs as `www-data` (uid 33). If Concrete CMS cannot write to its directories, run `sudo chown -R 33:33 application/config application/files packages updates`. This has not been tested on Linux.
+- **Installer precondition failed:** check the message. The most common cause is a canonical URL without a trailing slash.
+- **Changes to `.env` not applied:** containers read their environment at start. Run `docker compose up -d --wait` again after editing `.env`.
+
+## Changes from the previous version of this template
+
+- PHP 8.2 or later is required. PHP 7.x is no longer supported.
+- Concrete CMS core is installed by Composer into `concrete/` instead of being copied into the repository.
+- The Composer `vendor/` directory is at the project root.
+- Database settings are read from environment variables (`live.database.php`).
+- Coding style uses PHP-CS-Fixer 3 (`.php-cs-fixer.dist.php`) instead of `.php_cs.dist`.
 
 ## History
 
-- 2020.8.24 Keep /composer.json & add vendor folder to gitignore
-- 2020.4.17 Added Panic's Nova project files to gitignore
+- 2020.8.24 Keep `/composer.json` and add `vendor` to `.gitignore`
+- 2020.4.17 Added Panic's Nova project files to `.gitignore`
 - 2019.2.20 Initial commit based on 8.4.4 & 8.5.0RC1
+
+## License
+
+MIT License. See [LICENSE.TXT](LICENSE.TXT).
+
+## Contributors
+
+- Katz Ueno
+- Furuya
+- aye
+- Phoo Pwint Wai
+- phoopw
